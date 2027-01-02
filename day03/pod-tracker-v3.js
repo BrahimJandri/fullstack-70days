@@ -1,84 +1,106 @@
-const storeName = "Brahim Store";
-const currency = "MAD";
-const sellingPrice = 250;
-const productionCost = 100;
-const shippingCost = 30;
-const advertisingCost = 400;
-const orders = 8;
-const targetProfit = 1000;
-
-const calculateRevenue = (price, quantity) => price * quantity;
-const calculateProduction = (cost, quantity) => cost * quantity;
-const calculateShipping = (cost, quantity) => cost * quantity;
-const calculateExpenses = (production, shipping, advertising) =>  production + shipping + advertising;
-const calculateNetProfit = (revenue, expenses) => revenue - expenses;
-
-const revenue = calculateRevenue(sellingPrice, orders);
-const production = calculateProduction(productionCost, orders);
-const shipping = calculateShipping(shippingCost, orders);
-const expenses = calculateExpenses(production, shipping, advertisingCost);
-const profit = calculateNetProfit(revenue, expenses);
-
-const getBusinessStatus = (netProfit) => {
-    if (netProfit > 0) {
-        return "Profitable";
-    } else if(netProfit < 0) {
-        return "Loss";
+// Calculate in centimes so decimal prices don't change the order count.
+function toCentimes(amount, field) {
+    if (!Number.isFinite(amount)) {
+        throw new RangeError(`${field} is required and must be a finite number.`);
     }
+    if (amount < 0) {
+        throw new RangeError(`${field} cannot be negative.`);
+    }
+    const centimes = Math.round(amount * 100);
+    if (!Number.isSafeInteger(centimes) || centimes / 100 !== amount) {
+        throw new RangeError(`${field} must fit in safe integer centimes with at most two decimal places.`);
+    }
+    return centimes;
+}
+
+function getBusinessStatus(netProfit) {
+    if (netProfit > 0) return "Profitable";
+    if (netProfit < 0) return "Loss";
     return "Break Even";
-};
+}
 
-const isTargetReached = (netProfit, target) => netProfit >= target;
+function calculateExtraOrders(remainingProfit, contributionPerOrder) {
+    if (remainingProfit <= 0) return 0;
+    if (contributionPerOrder <= 0) return null;
 
-const calculateProfitPerOrder = (price, production, shipping) => price - (production + shipping);
+    return Math.ceil(remainingProfit / contributionPerOrder);
+}
 
-const status = getBusinessStatus(profit);
-const targetReach = isTargetReached(profit, targetProfit);
-const profitPerOrder = calculateProfitPerOrder(sellingPrice, productionCost, shippingCost);
-
-const calculateExtraOrders = (netProfit, target, profitPerOrder) => {
-
-    if(isTargetReached(netProfit, target))
-        return 0;
-
-    if (profitPerOrder <= 0)
-        return "N/A";
-
-    let totalOrder = 0;
-    let simulatedProfit = netProfit;
-    while (simulatedProfit < target ) {
-        simulatedProfit += profitPerOrder;
-        totalOrder++;
+function calculateReport(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new TypeError("Input must be an object containing the store data.");
     }
-Ù
-    return totalOrder;
-};
+    const { orders, sellingPrice, productionCost, shippingCost, advertisingCost, targetProfit } = input;
+    if (!Number.isSafeInteger(orders) || orders < 0) {
+        throw new RangeError("Orders must be a non-negative whole number.");
+    }
 
-const printHeader = (storeName, orders) => {
-    console.log("========== POD TRACKER V3 ==========");
-    console.log("Store: ", storeName);
-    console.log("Orders: ", orders);
-};
+    const price = toCentimes(sellingPrice, "sellingPrice");
+    const productionPerOrder = toCentimes(productionCost, "productionCost");
+    const shippingPerOrder = toCentimes(shippingCost, "shippingCost");
+    const revenue = price * orders;
+    const totalProduction = productionPerOrder * orders;
+    const totalShipping = shippingPerOrder * orders;
+    const expenses = totalProduction + totalShipping + toCentimes(advertisingCost, "advertisingCost");
+    const netProfit = revenue - expenses;
+    const remainingProfit = toCentimes(targetProfit, "targetProfit") - netProfit;
+    if (![revenue, expenses, remainingProfit].every(Number.isSafeInteger)) {
+        throw new RangeError("Financial totals are too large to calculate accurately.");
+    }
 
-const printFinancials = (revenue, production, shipping, advertising, expenses, profit, currency) => {
-    console.log("------------ FINANCIALS ------------");
-    console.log("Total Revenue: ", revenue, currency);
-    console.log("Production Cost: ", production, currency);
-    console.log("Shipping Cost: ", shipping, currency);
-    console.log("Advertising Cost: ", advertising, currency);
-    console.log("Total Expenses: ", expenses, currency);
-    console.log("Net Profit: ", profit,currency);
-};
+    // Advertising is fixed, so only production and shipping increase with each order.
+    const contributionPerOrder = price - productionPerOrder - shippingPerOrder;
 
-const printStatus = (status, target, reached, extraOrders, currency) => {
-    console.log("------------- STATUS ---------------");
-    console.log("Business Status: ", status);
-    console.log("Target Profit: ", target, currency);
-    console.log("Target Reached: ", reached);
-    console.log("Additional Orders Needed: ", extraOrders);
-    console.log("====================================");
-};
+    // At extreme totals, dividing safe integer centimes by 100 can still
+    // lose a centime because JavaScript numbers have limited precision.
+    return {
+        orders,
+        revenue: revenue / 100,
+        totalProduction: totalProduction / 100,
+        totalShipping: totalShipping / 100,
+        advertisingCost,
+        expenses: expenses / 100,
+        netProfit: netProfit / 100,
+        status: getBusinessStatus(netProfit),
+        targetProfit,
+        targetReached: remainingProfit <= 0,
+        additionalOrders: calculateExtraOrders(remainingProfit, contributionPerOrder),
+    };
+}
 
-printHeader(storeName, orders);
-printFinancials(revenue, production, shipping, advertisingCost, expenses, profit, currency);
-printStatus(status, targetProfit, targetReach, calculateExtraOrders(profit, targetProfit, profitPerOrder), currency);
+function formatReport(report, storeName, currency) {
+    const money = amount => `${amount} ${currency}`;
+    return [
+        "========== POD TRACKER V3 ==========",
+        `Store: ${storeName}`,
+        `Orders: ${report.orders}`,
+        "------------ FINANCIALS ------------",
+        `Total Revenue: ${money(report.revenue)}`,
+        `Production Cost: ${money(report.totalProduction)}`,
+        `Shipping Cost: ${money(report.totalShipping)}`,
+        `Advertising Cost: ${money(report.advertisingCost)}`,
+        `Total Expenses: ${money(report.expenses)}`,
+        `Net Profit: ${money(report.netProfit)}`,
+        "------------- STATUS ---------------",
+        `Business Status: ${report.status}`,
+        `Target Profit: ${money(report.targetProfit)}`,
+        `Target Reached: ${report.targetReached ? "YES" : "NO"}`,
+        `Additional Orders Needed: ${report.additionalOrders ?? "N/A"}`,
+        "====================================",
+    ].join("\n");
+}
+
+module.exports = { calculateReport, formatReport };
+
+// Run the demo only when this file is executed directly.
+if (require.main === module) {
+    const report = calculateReport({
+        sellingPrice: 250,
+        productionCost: 100,
+        shippingCost: 30,
+        advertisingCost: 400,
+        orders: 8,
+        targetProfit: 1000,
+    });
+    console.log(formatReport(report, "Brahim Store", "MAD"));
+}
